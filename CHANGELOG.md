@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- Customize blocked URL responses with a Rack block on the mount.
+- Authenticate built-in Active Storage actions in controller context and prevent caching of authenticated responses with `authenticate_active_storage`.
+
 ## 0.1.0
 
 - Block `nul_byte`, `invalid_path_encoding`, `exposed_files`, `php`, `wordpress` and `parent_segment` by default when mounted.

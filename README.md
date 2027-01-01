@@ -39,6 +39,23 @@ Each rule defaults to `:block`. A `:report` match still lets later rules block. 
 
 Use decoded absolute paths without query strings. `subtree` includes the root and its descendants, never a sibling like `/api/v1/plans2`. Each exception affects only its named rule. Keep validation in the endpoint you exempt.
 
+## Return a custom Rack response
+
+Pass a block to the mount to handle the first blocking URL rule. It receives the original Rack environment and rule symbol. Return a Rack triple with your own headers, or `nil` for the default 404. For example, to return JSON without exempting malformed API paths:
+
+```ruby
+config.middleware.insert_before ActionDispatch::Executor, RequestGuard do |env, rule|
+  path = env.fetch("PATH_INFO").b
+  next unless path == "/api" || path.start_with?("/api/")
+
+  plan = rule == :nul_byte && path.start_with?("/api/v1/plans/")
+  body = JSON.generate(error: plan ? "Plan not found" : "Not found")
+  [404, { "content-type" => "application/json", "cache-control" => "no-store" }, [body]]
+end
+```
+
+HEAD keeps the status and headers but closes and discards the body. Reports, exceptions and Active Storage controller denials don't invoke this block. It runs before Rails routing, so avoid parsing untrusted parameters.
+
 ## Optional Active Storage policy
 
 Storage access stays unchanged by default (`block_active_storage: false`). Set `:all` to deny built-in reads and writes, or `:writes` to deny direct upload creation and disk updates while keeping disk downloads, blobs and representations public. Proxy and redirect actions are both reads. The six URL rules still apply to these paths.
@@ -55,6 +72,22 @@ config.middleware.insert_before ActionDispatch::Executor, RequestGuard,
 A truthy result denies access. Remove `operation == :write &&` to require sign-in for reads too. The guard passes the policy and mode through `request_guard.active_storage` only when configured. Its Rails callback runs after session and authentication middleware, before blob lookup or processing. It uses the routed action, so custom prefixes and method overrides work. Errors propagate. Active Storage doesn't inherit your `ApplicationController`; don't assume `current_user` exists.
 
 **Report mode allows real writes.** Keep existing controls during evaluation. Sign-in alone doesn't authorize access to a specific record. This policy doesn't cover custom controllers, cached responses or previously issued cloud URLs. It leaves server-side attachment APIs and URL generation intact.
+
+### Reuse controller authentication
+
+If your `Authentication` concern already saves the return path and redirects guests in `require_authentication`, remove the Active Storage authentication and caching initializer. Use this single mount in `config/application.rb`:
+
+```ruby
+config.middleware.insert_before ActionDispatch::Executor, RequestGuard,
+  authenticate_active_storage: -> {
+    extend ::Authentication
+    require_authentication
+  }
+```
+
+The callback runs on each built-in storage controller instance before lookup, variant processing or proxy session suppression. `extend` supplies instance methods without installing the concern's `included` callbacks. Redirect, render or call `head` to stop the action. Return values are ignored. If configured, `block_active_storage` still runs after successful authentication.
+
+This option sets `Cache-Control: no-store` on allowed reads and writes too, including redirects and proxies before streaming. **Report mode skips the authentication callback and its cache changes** because running it could redirect or modify the session. Existing policy predicates still report matches.
 
 ## Count matches locally
 

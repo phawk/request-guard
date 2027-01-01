@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "json"
 require "minitest/autorun"
 require "rack/mock"
 require "rack/lint"
@@ -64,6 +65,24 @@ class GuardTest < Minitest::Test
     end
   end
 
+  def test_custom_response_only_for_blocking_matches
+    guard = RequestGuard.new(@app, rules: { php: :report }) do |env, rule|
+      next unless env["PATH_INFO"].start_with?("/wp-admin/")
+
+      [403, { "content-type" => "application/json", "x-rule" => rule.to_s }, [JSON.generate(method: env["REQUEST_METHOD"])]]
+    end
+    client = Rack::MockRequest.new(Rack::Lint.new(guard))
+    assert_equal 200, client.get("/index.php").status
+    assert_equal "Not found", client.get("/.git").body
+    %w[GET HEAD].each do |method|
+      response = client.request(method, "/wp-admin/index.php")
+      assert_equal 403, response.status
+      assert_equal "application/json", response["content-type"]
+      assert_equal "wordpress", response["x-rule"]
+      assert_equal method == "HEAD" ? "" : '{"method":"GET"}', response.body
+    end
+  end
+
   def test_per_instance_rules_stop_only_at_first_block
     hits = []
     subscriber = ->(event) { hits << event.payload.values_at(:rule, :action) }
@@ -94,7 +113,7 @@ class GuardTest < Minitest::Test
   def test_invalid_configuration_fails_at_construction
     [{ unknown: true }, { mode: :off }, { rules: { typo: :off } }, { rules: { php: true } },
      { except: { typo: {} } }, { except: { php: { prefix: [] } } }, { except: { php: { exact: ["x"] } } },
-     { block_active_storage: true }].each do |options|
+     { block_active_storage: true }, { authenticate_active_storage: true }].each do |options|
       assert_raises(ArgumentError) { RequestGuard.new(@app, **options) }
     end
   end
