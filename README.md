@@ -71,7 +71,7 @@ Subscribers run synchronously. Keep them cheap. A request can produce multiple r
 
 ## Reproduce the checks
 
-With Ruby 3.3, Bundler and SQLite, run the following from the checkout. `bin/test` boots separate Rails processes for each middleware configuration and starts temporary loopback Puma and Falcon servers.
+With Ruby 4.1.0 (pinned in `.ruby-version`), Bundler and SQLite, run the following from the checkout. `bin/test` boots separate Rails processes for each middleware configuration and starts temporary loopback Puma and Falcon servers.
 
 ```sh
 for version in '~> 2.2' '~> 3.0'; do
@@ -82,19 +82,19 @@ done
 
 ### Sample costs per request
 
-Ruby 3.3.14, Rails 8.0.5.2, Linux x86-64. Each cell shows **mean µs / allocated Ruby objects** from one warmed run. Includes copying a prepared Rack environment and consuming the response. No network or metrics subscriber. The guard wraps a constant Rack response for URL measurements. Rails 404s run the unguarded test stack. Storage rows include Rails and a denied disk download, with a simple session lookup rather than a real identity provider.
+Ruby 4.1.0, Rails 8.0.5.2, Linux x86-64. Each cell shows **mean µs / allocated Ruby objects** from one warmed run. Includes copying a prepared Rack environment and consuming the response. No network or metrics subscriber. The guard wraps a constant Rack response for URL measurements. Rails 404s run the unguarded test stack. Storage rows include Rails and a denied disk download, with a simple session lookup rather than a real identity provider.
 
 | Scenario | Rack 2.2.26 | Rack 3.2.9 |
 | --- | ---: | ---: |
-| Bare Rack | 1.02 / 1 | 1.18 / 1 |
-| Clean `/store` | 2.27 / 2 | 3.28 / 2 |
-| Block `/wp-admin` | 2.78 / 7 | 4.04 / 7 |
-| Rails 404 `/wp-admin` | 684 / 586 | 1,202 / 567 |
-| Clean 1 / 4 / 16 KiB | 3.4, 11, 50 / 2 | 3.1, 10, 36 / 2 |
-| Block `.php` 1 / 4 / 16 KiB | 3.1, 4.7, 22 / 7 | 2.8, 4.1, 11 / 7 |
-| Percent-encoded 1 / 4 / 16 KiB | 9.5, 28, 104 / 3 | 7.2, 27, 83 / 3 |
-| Rails 404 16 KiB | 2,250 / 594 | 1,750 / 575 |
-| Storage `:all` | 1,597 / 784 | 1,239 / 744 |
-| Storage session predicate | 1,713 / 844 | 1,336 / 805 |
+| Bare Rack | 0.43 / 1 | 0.51 / 1 |
+| Clean `/store` | 1.07 / 2 | 1.32 / 2 |
+| Block `/wp-admin` | 1.80 / 7 | 1.93 / 7 |
+| Rails 404 `/wp-admin` | 517 / 635 | 481 / 614 |
+| Clean 1 / 4 / 16 KiB | 3.0, 8.5, 25.5 / 2 | 3.1, 8.8, 32.8 / 2 |
+| Block `.php` 1 / 4 / 16 KiB | 1.9, 3.1, 10.8 / 7 | 1.9, 3.1, 9.0 / 7 |
+| Percent-encoded 1 / 4 / 16 KiB | 6.9, 20.2, 56.6 / 3 | 6.0, 19.8, 69.2 / 3 |
+| Rails 404 16 KiB | 1,143 / 651 | 1,377 / 630 |
+| Storage `:all` | 485 / 706 | 637 / 664 |
+| Storage session predicate | 658 / 757 | 590 / 716 |
 
 Long-path timings are consistent with linear scans; allocation counts stayed flat as inputs grew. The integration tests observed no SQL, route constraint or controller execution on early blocks. Measure your own predicates and production stack separately.
