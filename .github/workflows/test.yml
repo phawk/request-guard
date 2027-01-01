@@ -16,3 +16,35 @@ jobs:
         with:
           bundler-cache: true
       - run: bin/test
+
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ruby/setup-ruby@v1
+      - name: Tag and dispatch a version bump
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git show "$BEFORE:rack-request-guard.gemspec" > "$RUNNER_TEMP/previous.gemspec"
+          tag=$(ruby -e '
+            previous = Gem::Specification.load(ARGV.fetch(0)).version
+            current = Gem::Specification.load("rack-request-guard.gemspec").version
+            puts "v#{current}" if current > previous
+          ' "$RUNNER_TEMP/previous.gemspec")
+          if [[ -z "$tag" ]]; then exit 0; fi
+
+          # Only a newly created ref (*) should publish, never an up-to-date tag (=) on rerun.
+          result=$(git push --porcelain origin "$GITHUB_SHA:refs/tags/$tag")
+          echo "$result"
+          if grep -q '^\*' <<< "$result"; then
+            gh workflow run release.yml --ref "$tag"
+          fi
