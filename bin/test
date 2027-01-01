@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+bundle exec ruby test/rack_test.rb
+bundle exec ruby test/unmounted_test.rb
+STATIC=off bundle exec ruby test/rails_test.rb
+STATIC=on bundle exec ruby test/rails_test.rb
+bundle exec ruby test/storage_test.rb
+bundle exec ruby test/servers.rb

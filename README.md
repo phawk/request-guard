@@ -1,0 +1,100 @@
+# Request Guard
+
+Reject malformed URLs and common scanner probes before Rails logs, parses or routes them. Request Guard checks every HTTP method without reading request bodies, maintaining IP lists or calling external services. Keep your proxy rules: requests rejected there never cost Ruby a worker.
+
+## Mount once
+
+Add `gem "request-guard", github: "phawk/request-guard"` to your Gemfile and run `bundle install`. In your application class in `config/application.rb`:
+
+```ruby
+config.middleware.insert_before ActionDispatch::Executor, RequestGuard
+```
+
+Requiring the gem alone filters nothing. This mount leaves outer middleware in place. When enabled, `ActionDispatch::Static` serves existing files first. Missing assets still reach the guard. Keep secrets out of public directories.
+
+The first blocking match returns a non-cacheable 404 (`Cache-Control: no-store`, `text/plain; charset=utf-8`, body `Not found`, empty for HEAD). Otherwise the app receives the original URL and body. The guard scans a private copy of `PATH_INFO`, percent-decoded once with literal `+` and ASCII case folding. It doesn't normalize repeated or trailing slashes. It scans raw `QUERY_STRING` only for NUL.
+
+| Rule, in order | Blocks | Passes this rule |
+| --- | --- | --- |
+| `nul_byte` | Literal NUL or `%00` in path or query, even in a key | `%2500`, binary uploads |
+| `invalid_path_encoding` | Invalid UTF-8 such as `/%c0` | `/caf%C3%A9`, `/files/%25c0.txt` |
+| `exposed_files` | Root `/.git` and descendants, `/.env` and `/.env.*` files | `/.github`, `/.environment`, `/.well-known/…` |
+| `php` | Paths ending in `.php`, including `/nested/index.PHP` | `/guide.php.pdf`, `/?next=/index.php` |
+| `wordpress` | Root `/wp-admin`, `/wp-content`, `/wp-includes` and descendants | `/wp-sample`, `/wp-admin-tools` |
+| `parent_segment` | Whole `..` segments, including `/%2e%2e/` | `/v1..2`, `/..txt`, `/?q=..` |
+
+These checks reduce avoidable work. They don't validate application input, prevent injection or replace authorization, rate limits or request size limits.
+
+## Customize the same mount
+
+Replace the default line rather than adding another guard. This example preserves an API's own malformed-slug response, reports PHP matches and leaves WordPress alone:
+
+```ruby
+config.middleware.insert_before ActionDispatch::Executor, RequestGuard,
+  rules: { wordpress: :off, php: :report },
+  except: { nul_byte: { exact: ["/legacy"], subtree: ["/api/v1/plans"] } }
+```
+
+Each rule defaults to `:block`. A `:report` match still lets later rules block. Set `mode: :report` on the mount to observe **all enabled rules**, including storage, without blocking. Disabled rules stay off. Invalid rule names and options raise at startup.
+
+Use decoded absolute paths without query strings. `subtree` includes the root and its descendants, never a sibling like `/api/v1/plans2`. Each exception affects only its named rule. Keep validation in the endpoint you exempt.
+
+## Optional Active Storage policy
+
+Storage access stays unchanged by default (`block_active_storage: false`). Set `:all` to deny built-in reads and writes, or `:writes` to deny direct upload creation and disk updates while keeping disk downloads, blobs and representations public. Proxy and redirect actions are both reads. The six URL rules still apply to these paths.
+
+For example, with Warden, block only signed-out writes:
+
+```ruby
+config.middleware.insert_before ActionDispatch::Executor, RequestGuard,
+  block_active_storage: ->(request, operation) {
+    operation == :write && !request.env.fetch("warden").authenticated?(:user)
+  }
+```
+
+A truthy result denies access. Remove `operation == :write &&` to require sign-in for reads too. The guard passes the policy and mode through `request_guard.active_storage` only when configured. Its Rails callback runs after session and authentication middleware, before blob lookup or processing. It uses the routed action, so custom prefixes and method overrides work. Errors propagate. Active Storage doesn't inherit your `ApplicationController`; don't assume `current_user` exists.
+
+**Report mode allows real writes.** Keep existing controls during evaluation. Sign-in alone doesn't authorize access to a specific record. This policy doesn't cover custom controllers, cached responses or previously issued cloud URLs. It leaves server-side attachment APIs and URL generation intact.
+
+## Count matches locally
+
+There is no default hit log. Subscribe to `match.request_guard` to count by rule, including `:active_storage`. The payload contains only `rule`, `action` (`:block` or `:report`) and `method`. For example, with an app-provided metrics client:
+
+```ruby
+ActiveSupport::Notifications.subscribe("match.request_guard") do |event|
+  hit = event.payload
+  metrics.increment("request_guard.#{hit[:rule]}.#{hit[:action]}")
+end
+```
+
+Subscribers run synchronously. Keep them cheap. A request can produce multiple reports before the first block. See [release notes](CHANGELOG.md) for changes to the defaults.
+
+## Reproduce the checks
+
+With Ruby 3.3, Bundler and SQLite, run the following from the checkout. `bin/test` boots separate Rails processes for each middleware configuration and starts temporary loopback Puma and Falcon servers.
+
+```sh
+for version in '~> 2.2' '~> 3.0'; do
+  export RACK_VERSION="$version"
+  bundle install && bin/test && bundle exec ruby benchmark.rb || exit 1
+done
+```
+
+### Sample costs per request
+
+Ruby 3.3.14, Rails 8.0.5.2, Linux x86-64. Each cell shows **mean µs / allocated Ruby objects** from one warmed run. Includes copying a prepared Rack environment and consuming the response. No network or metrics subscriber. The guard wraps a constant Rack response for URL measurements. Rails 404s run the unguarded test stack. Storage rows include Rails and a denied disk download, with a simple session lookup rather than a real identity provider.
+
+| Scenario | Rack 2.2.26 | Rack 3.2.9 |
+| --- | ---: | ---: |
+| Bare Rack | 1.02 / 1 | 1.18 / 1 |
+| Clean `/store` | 2.27 / 2 | 3.28 / 2 |
+| Block `/wp-admin` | 2.78 / 7 | 4.04 / 7 |
+| Rails 404 `/wp-admin` | 684 / 586 | 1,202 / 567 |
+| Clean 1 / 4 / 16 KiB | 3.4, 11, 50 / 2 | 3.1, 10, 36 / 2 |
+| Block `.php` 1 / 4 / 16 KiB | 3.1, 4.7, 22 / 7 | 2.8, 4.1, 11 / 7 |
+| Percent-encoded 1 / 4 / 16 KiB | 9.5, 28, 104 / 3 | 7.2, 27, 83 / 3 |
+| Rails 404 16 KiB | 2,250 / 594 | 1,750 / 575 |
+| Storage `:all` | 1,597 / 784 | 1,239 / 744 |
+| Storage session predicate | 1,713 / 844 | 1,336 / 805 |
+
+Long-path timings are consistent with linear scans; allocation counts stayed flat as inputs grew. The integration tests observed no SQL, route constraint or controller execution on early blocks. Measure your own predicates and production stack separately.

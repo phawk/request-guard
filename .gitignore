@@ -1,0 +1,6 @@
+/.amp/
+/.bundle/
+/*.gem
+/Gemfile.lock
+/tmp/
+/log/
