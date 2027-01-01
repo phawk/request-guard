@@ -4,7 +4,7 @@ Reject malformed URLs and common scanner probes before Rails logs, parses or rou
 
 ## Mount once
 
-Add `gem "request-guard", github: "phawk/request-guard"` to your Gemfile and run `bundle install`. In your application class in `config/application.rb`:
+Add `gem "rack-request-guard", "~> 0.1.0"` to your Gemfile and run `bundle install`. In your application class in `config/application.rb`:
 
 ```ruby
 config.middleware.insert_before ActionDispatch::Executor, RequestGuard
