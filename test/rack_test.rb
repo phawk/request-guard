@@ -3,7 +3,7 @@
 require "minitest/autorun"
 require "rack/mock"
 require "rack/lint"
-require "request-guard"
+require "rack-request-guard"
 
 class GuardTest < Minitest::Test
   def setup

@@ -2,7 +2,7 @@
 
 ENV["RAILS_ENV"] = "test"
 ENV["DATABASE_URL"] = "sqlite3::memory:"
-require "request-guard"
+require "rack-request-guard"
 require "rails"
 require "active_record/railtie"
 require "action_controller/railtie"
