@@ -4,7 +4,7 @@ Reject malformed URLs and common scanner probes before Rails logs, parses or rou
 
 ## Mount once
 
-Add `gem "rack-request-guard", "~> 0.1.0"` to your Gemfile and run `bundle install`. In your application class in `config/application.rb`:
+Add `gem "rack-request-guard", "~> 0.2.0"` to your Gemfile and run `bundle install`. In your application class in `config/application.rb`:
 
 ```ruby
 config.middleware.insert_before ActionDispatch::Executor, RequestGuard
@@ -101,6 +101,10 @@ end
 ```
 
 Subscribers run synchronously. Keep them cheap. A request can produce multiple reports before the first block. See [release notes](CHANGELOG.md) for changes to the defaults.
+
+## Release a version
+
+Update the gemspec version, installation example and changelog in one PR. After both Rack jobs pass on `main`, CI tags the tested commit and starts **Publish to RubyGems** only if the gem version increased. If publishing fails after tagging, rerun that workflow on the existing tag after checking RubyGems. Never move a release tag.
 
 ## Reproduce the checks
 

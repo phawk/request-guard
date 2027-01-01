@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 0.2.0
 
 - Customize blocked URL responses with a Rack block on the mount.
 - Authenticate built-in Active Storage actions in controller context and prevent caching of authenticated responses with `authenticate_active_storage`.

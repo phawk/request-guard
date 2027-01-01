@@ -1,6 +1,6 @@
 Gem::Specification.new do |spec|
   spec.name = "rack-request-guard"
-  spec.version = "0.1.0"
+  spec.version = "0.2.0"
   spec.authors = ["Request Guard contributors"]
   spec.summary = "Reject malformed URLs and common scanner probes before Rails routing"
   spec.homepage = "https://github.com/phawk/request-guard"
