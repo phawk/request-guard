@@ -27,6 +27,11 @@ class TestApp < Rails::Application
 end
 
 class EchoController < ActionController::Base
+  def login
+    session[:signed_in] = true
+    redirect_to session.delete(:return_to)
+  end
+
   def show
     render plain: params[:file] ? params[:file].read : request.raw_post
   end
@@ -34,6 +39,7 @@ end
 
 TestApp.initialize!
 TestApp.routes.append do
+  post "/login", to: "echo#login"
   match "/echo", to: "echo#show", via: :all
   get "*path", to: "echo#show", constraints: ->(request) {
     request.env["test.routed"] = true

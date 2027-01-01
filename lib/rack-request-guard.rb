@@ -8,7 +8,8 @@ class RequestGuard
   RULES = %i[nul_byte invalid_path_encoding exposed_files php wordpress parent_segment].freeze
   STORAGE_KEY = "request_guard.active_storage"
 
-  def initialize(app, mode: :block, rules: {}, except: {}, block_active_storage: false)
+  def initialize(app, mode: :block, rules: {}, except: {}, block_active_storage: false,
+                 authenticate_active_storage: nil, &response)
     raise ArgumentError, "invalid mode" unless %i[block report].include?(mode)
     unless rules.is_a?(Hash) && (rules.keys - RULES).empty? && (rules.values - %i[block report off]).empty?
       raise ArgumentError, "invalid rules"
@@ -16,9 +17,15 @@ class RequestGuard
     unless [false, :all, :writes].include?(block_active_storage) || block_active_storage.is_a?(Proc)
       raise ArgumentError, "invalid block_active_storage policy"
     end
+    unless authenticate_active_storage.nil? || authenticate_active_storage.is_a?(Proc)
+      raise ArgumentError, "expected authenticate_active_storage to be a Proc"
+    end
 
     @app = app
-    @storage = [block_active_storage, mode].freeze if block_active_storage
+    @response = response
+    if block_active_storage || authenticate_active_storage
+      @storage = [block_active_storage, mode, authenticate_active_storage].freeze
+    end
     @exceptions = compile_exceptions(except)
     @rules = RULES.to_h { |rule| [rule, rules.fetch(rule, :block)] }
     @rules.delete_if { |_, action| action == :off }
@@ -38,8 +45,13 @@ class RequestGuard
       RequestGuard.notify(rule, action, env["REQUEST_METHOD"])
       next if action == :report
 
-      headers = { "content-type" => "text/plain; charset=utf-8", "cache-control" => "no-store" }
-      return [404, headers, env["REQUEST_METHOD"] == "HEAD" ? [] : ["Not found"]]
+      response = @response&.call(env, rule) ||
+        [404, { "content-type" => "text/plain; charset=utf-8", "cache-control" => "no-store" }, ["Not found"]]
+      return response unless env["REQUEST_METHOD"] == "HEAD"
+
+      status, headers, body = response
+      body.close if body.respond_to?(:close)
+      return [status, headers, []]
     end
 
     env[STORAGE_KEY] = @storage if @storage
