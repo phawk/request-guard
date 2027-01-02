@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.2.1
+
+- Document how to choose a version for each pull request. No runtime changes.
+
 ## 0.2.0
 
 - Customize blocked URL responses with a Rack block on the mount.
